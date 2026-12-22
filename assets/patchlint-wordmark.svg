@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" role="img" aria-labelledby="title desc">
+  <title id="title">PatchLint</title>
+  <desc id="desc">PatchLint security auditing tool wordmark</desc>
+  <defs>
+    <linearGradient id="shield" x1="32" y1="20" x2="224" y2="236" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#162033"/>
+      <stop offset="1" stop-color="#080B12"/>
+    </linearGradient>
+    <linearGradient id="patch" x1="77" y1="67" x2="180" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0891B2"/>
+    </linearGradient>
+  </defs>
+  <path d="M90 8 166 37v58c0 49-29 81-76 101-47-20-76-52-76-101V37L90 8Z" fill="url(#shield)" stroke="#334155" stroke-width="5"/>
+  <path d="m63 47 13 13-17 17 15 15 17-17 13 13-17 17 15 15 17-17 13 13-20 20 18 18-16 16-18-18-20 20-13-13 20-20-15-15-20 20-13-13 20-20-15-15-17 17-13-13 17-17-15-15 16-16 15 15 20-20Z" fill="url(#patch)"/>
+  <circle cx="90" cy="90" r="15" fill="#F8FAFC"/>
+  <circle cx="90" cy="90" r="7" fill="#0891B2"/>
+  <text x="210" y="115" fill="#F8FAFC" font-family="Inter,Segoe UI,sans-serif" font-size="82" font-weight="700" letter-spacing="-4">Patch<tspan fill="#67E8F9">Lint</tspan></text>
+</svg>

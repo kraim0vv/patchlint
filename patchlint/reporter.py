@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from rich.console import Console
@@ -168,7 +170,72 @@ class JsonReporter(BaseReporter):
         data = report.to_dict()
         content = json.dumps(data, indent=2, ensure_ascii=False)
         if destination:
-            Path(destination).write_text(content, encoding="utf-8")
+            _atomic_write(Path(destination), content)
+        return content
+
+
+class SarifReporter(BaseReporter):
+    """Export findings as SARIF 2.1.0 for code scanning platforms."""
+
+    def render(self, report: ScanReport, destination: str | None = None) -> str:
+        rules: dict[str, dict[str, Any]] = {}
+        results: list[dict[str, Any]] = []
+        level_map = {
+            Severity.CRITICAL: "error",
+            Severity.HIGH: "error",
+            Severity.MEDIUM: "warning",
+            Severity.LOW: "note",
+            Severity.INFO: "note",
+        }
+        for finding in report.findings:
+            rules.setdefault(finding.rule_id, {
+                "id": finding.rule_id,
+                "name": finding.title,
+                "shortDescription": {"text": finding.title},
+                "fullDescription": {"text": finding.description},
+                "help": {"text": finding.remediation.guidance},
+                "properties": {"tags": [finding.category.value, finding.severity.value]},
+            })
+            result: dict[str, Any] = {
+                "ruleId": finding.rule_id,
+                "level": level_map[finding.severity],
+                "message": {"text": f"{finding.description}\nEvidence: {finding.evidence}"},
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": finding.url}}}],
+                "properties": {"severity": finding.severity.value, "category": finding.category.value},
+            }
+            results.append(result)
+        data = {
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{"tool": {"driver": {"name": "PatchLint", "version": "1.2.0", "rules": list(rules.values())}}, "results": results}],
+        }
+        content = json.dumps(data, indent=2, ensure_ascii=False)
+        if destination:
+            _atomic_write(Path(destination), content)
+        return content
+
+
+class FixesReporter(BaseReporter):
+    """Build one consolidated copy-paste block from remediation examples found in results."""
+
+    TARGETS = ("nginx", "caddy", "apache", "fastapi", "express")
+
+    def render(self, report: ScanReport, destination: str | None = None) -> str:
+        blocks: dict[str, list[str]] = {target: [] for target in self.TARGETS}
+        for finding in report.findings:
+            for example in finding.remediation.examples:
+                language = example.language.lower()
+                title = example.title.lower()
+                target = next((name for name in self.TARGETS if name in language or name in title), None)
+                if target and example.snippet.strip() not in blocks[target]:
+                    blocks[target].append(example.snippet.strip())
+        sections = ["# PatchLint fixes for findings from " + report.summary.target_url]
+        for target in self.TARGETS:
+            if blocks[target]:
+                sections.append(f"\n## {target}\n```{target}\n" + "\n\n".join(blocks[target]) + "\n```")
+        content = "\n".join(sections) + "\n"
+        if destination:
+            _atomic_write(Path(destination), content)
         return content
 
 
@@ -178,7 +245,7 @@ class HtmlReporter(BaseReporter):
     def render(self, report: ScanReport, destination: str | None = None) -> str:
         html_content = self._render_template(report)
         if destination:
-            Path(destination).write_text(html_content, encoding="utf-8")
+            _atomic_write(Path(destination), html_content)
         return html_content
 
     def _render_template(self, report: ScanReport) -> str:
@@ -194,6 +261,30 @@ class HtmlReporter(BaseReporter):
         except ImportError:
             # Fallback zero-dependency HTML generator if jinja2 is not installed
             return self._fallback_render(report)
+
+
+def _atomic_write(destination: Path, content: str) -> None:
+    """Write reports atomically so interrupted scans never leave a fake report."""
+    destination = destination.expanduser()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.",
+        suffix=".tmp",
+        dir=destination.parent,
+        text=True,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, destination)
+    except Exception:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
 
     def _fallback_render(self, report: ScanReport) -> str:
         """Lightweight HTML generator when Jinja2 is unavailable."""
@@ -265,8 +356,12 @@ def get_reporter(report_format: str, console: Console | None = None) -> BaseRepo
     fmt = report_format.lower()
     if fmt == "json":
         return JsonReporter()
+    if fmt == "sarif":
+        return SarifReporter()
+    if fmt in {"fixes", "fix"}:
+        return FixesReporter()
     if fmt == "html":
         return HtmlReporter()
     if fmt == "terminal" or fmt == "console":
         return ConsoleReporter(console=console)
-    raise ValueError(f"Unsupported report format '{report_format}'. Supported: terminal, json, html")
+    raise ValueError(f"Unsupported report format '{report_format}'. Supported: terminal, json, sarif, html, fixes")

@@ -155,8 +155,12 @@ class MissingHSTSRule(HeaderRule):
         hsts = headers.get("strict-transport-security")
         is_https = response.url.scheme == "https"
 
+        # HSTS is only meaningful when received over HTTPS; do not flag plain HTTP.
+        if not is_https:
+            return False, ""
+
         if not hsts:
-            protocol_hint = " (Site is served over HTTPS)" if is_https else " (Target is HTTP, but HSTS must be configured on HTTPS)"
+            protocol_hint = " (Site is served over HTTPS)"
             return True, f"Header 'Strict-Transport-Security' is absent.{protocol_hint}"
 
         # Check for weak max-age

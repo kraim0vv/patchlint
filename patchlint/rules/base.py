@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 import json
 import re
+import asyncio
+import time
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
@@ -23,6 +25,21 @@ class ScanContext:
     base_response: httpx.Response | None = None
     is_spa_wildcard: bool = False
     wildcard_length: int = 0
+    endpoint_responses: list[httpx.Response] = field(default_factory=list)
+    discovered_urls: list[str] = field(default_factory=list)
+    javascript_bodies: list[tuple[str, str]] = field(default_factory=list)
+    rate_limit: float = 0.0
+    _last_request_at: float = 0.0
+    _rate_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def wait_for_rate_limit(self) -> None:
+        """Pace lab probes to the configured per-target request rate."""
+        interval = 1.0 / self.rate_limit if self.rate_limit > 0 else 0.0
+        async with self._rate_lock:
+            delay = interval - (time.monotonic() - self._last_request_at)
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last_request_at = time.monotonic()
     increment_request_count: Callable[[], None] = field(
         default_factory=lambda: (lambda: None)
     )
@@ -122,21 +139,21 @@ class HeaderRule(BaseRule):
         raise NotImplementedError
 
     async def check(self, context: ScanContext) -> list[Finding]:
-        if context.base_response is None:
+        responses = context.endpoint_responses or ([context.base_response] if context.base_response else [])
+        if not responses:
             return []
-
-        is_vulnerable, evidence = self.evaluate_headers(
-            context.base_response.headers, context.base_response
-        )
-        if is_vulnerable:
-            return [
-                self.create_finding(
-                    url=str(context.base_response.url),
-                    evidence=evidence,
-                    response_status=context.base_response.status_code,
-                )
-            ]
-        return []
+        findings: list[Finding] = []
+        for response in responses:
+            path = response.url.path.lower()
+            if path.endswith((".js", ".mjs", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".eot", ".map")):
+                continue
+            is_vulnerable, evidence = self.evaluate_headers(response.headers, response)
+            if is_vulnerable:
+                findings.append(self.create_finding(
+                    url=str(response.url), evidence=evidence,
+                    response_status=response.status_code,
+                ))
+        return findings
 
 
 class PathExposureRule(BaseRule):
@@ -181,6 +198,7 @@ class PathExposureRule(BaseRule):
     async def check(self, context: ScanContext) -> list[Finding]:
         target_url = context.base_url.rstrip("/") + self.path
         try:
+            await context.wait_for_rate_limit()
             context.increment_request_count()
             resp = await context.client.get(target_url, follow_redirects=False)
         except Exception:
@@ -229,10 +247,12 @@ class PathExposureRule(BaseRule):
 
         if self.signature_regexes:
             for regex in self.signature_regexes:
-                match = regex.search(body_text)
-                if match:
+                matches = list(regex.finditer(body_text))
+                for match in matches[:3]:
                     snippet = match.group(0)[:80].replace("\n", " ").strip()
-                    matched_evidence.append(f"Matched pattern: '{snippet}'")
+                    evidence = f"Matched pattern: '{snippet}'"
+                    if evidence not in matched_evidence:
+                        matched_evidence.append(evidence)
             if not matched_evidence:
                 return []
 
@@ -311,6 +331,7 @@ class MultiPathExposureRule(BaseRule):
     ) -> Finding | None:
         target_url = context.base_url.rstrip("/") + path
         try:
+            await context.wait_for_rate_limit()
             context.increment_request_count()
             resp = await context.client.get(target_url, follow_redirects=False)
         except Exception:

@@ -23,6 +23,12 @@ from patchlint.rules.headers import (
     ServerVersionDisclosureRule,
     XPoweredByDisclosureRule,
 )
+from patchlint.rules.cookies import CookieSecurityRule, InsecureCookieRule
+from patchlint.rules.cors import CorsRule, PermissiveCORSRule
+from patchlint.rules.csp import CSPRule, WeakCSPRule
+from patchlint.rules.methods import DangerousMethodsRule, HTTPMethodsRule, MethodsRule
+from patchlint.rules.client_secrets import ClientSecretRule
+from patchlint.rules.lab import DirectoryListingRule, ErrorDisclosureRule, SensitiveEndpointRule
 
 
 class RuleRegistry:
@@ -71,6 +77,9 @@ class RuleRegistry:
             MissingReferrerPolicyRule(),
             ServerVersionDisclosureRule(),
             XPoweredByDisclosureRule(),
+            CookieSecurityRule(),
+            PermissiveCORSRule(),
+            WeakCSPRule(),
             # Information Disclosure & Exposed Files
             ExposedEnvFileRule(),
             ExposedGitDirectoryRule(),
@@ -80,6 +89,11 @@ class RuleRegistry:
             ExposedSwaggerJsonRule(),
             # Misconfiguration
             DebugModeRule(),
+            DangerousMethodsRule(),
+            ClientSecretRule(),
+            DirectoryListingRule(),
+            SensitiveEndpointRule(),
+            ErrorDisclosureRule(),
         ]
         for rule in default_rules:
             self.register(rule)
@@ -106,4 +120,17 @@ __all__ = [
     "ExposedDatabaseDumpRule",
     "ExposedSwaggerJsonRule",
     "DebugModeRule",
+    "CookieSecurityRule",
+    "InsecureCookieRule",
+    "PermissiveCORSRule",
+    "CorsRule",
+    "WeakCSPRule",
+    "CSPRule",
+    "DangerousMethodsRule",
+    "MethodsRule",
+    "HTTPMethodsRule",
+    "ClientSecretRule",
+    "DirectoryListingRule",
+    "SensitiveEndpointRule",
+    "ErrorDisclosureRule",
 ]

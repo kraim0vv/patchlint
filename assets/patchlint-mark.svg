@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">PatchLint mark</title>
+  <desc id="desc">A cyan security patch symbol inside a dark shield</desc>
+  <defs>
+    <linearGradient id="shield" x1="32" y1="20" x2="224" y2="236" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#162033"/>
+      <stop offset="1" stop-color="#080B12"/>
+    </linearGradient>
+    <linearGradient id="patch" x1="77" y1="67" x2="180" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0891B2"/>
+    </linearGradient>
+  </defs>
+  <path d="M128 12 222 48v72c0 60-36 100-94 124-58-24-94-64-94-124V48l94-36Z" fill="url(#shield)" stroke="#334155" stroke-width="6"/>
+  <path d="m93 61 16 16-21 21 18 18 21-21 16 16-21 21 18 18 21-21 16 16-25 25 22 22-20 20-22-22-25 25-16-16 25-25-18-18-25 25-16-16 25-25-18-18-21 21-16-16 21-21-18-18 20-20 18 18 25-25Z" fill="url(#patch)"/>
+  <circle cx="128" cy="128" r="18" fill="#F8FAFC"/>
+  <circle cx="128" cy="128" r="8" fill="#0891B2"/>
+</svg>

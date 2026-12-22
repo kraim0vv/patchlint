@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "patchlint"
-version = "1.0.0"
+version = "1.2.0"
 description = "Security linter that gives copy-paste remediation configs for Nginx, Apache & web frameworks."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [
     { name = "Security Engineering Team" }
 ]
@@ -21,17 +21,17 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
+dependencies = [
+    "httpx>=0.25.0,<1.0",
+    "rich>=13.5.0,<15.0",
+    "click>=8.1.0,<9.0",
+    "jinja2>=3.1.2,<4.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/kraim0vv/patchlint"
 Repository = "https://github.com/kraim0vv/patchlint"
 Issues = "https://github.com/kraim0vv/patchlint/issues"
-dependencies = [
-    "httpx>=0.25.0",
-    "rich>=13.5.0",
-    "click>=8.1.0",
-    "jinja2>=3.1.2",
-]
 
 [project.optional-dependencies]
 dev = [
@@ -45,3 +45,12 @@ patchlint = "patchlint.cli:main"
 
 [tool.setuptools.package-data]
 patchlint = ["templates/*.html"]
+
+[tool.setuptools.packages.find]
+include = ["patchlint*"]
+exclude = ["tests", "tests.*"]
+namespaces = false
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

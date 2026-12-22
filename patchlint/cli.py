@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from datetime import datetime, timezone
 from typing import Sequence
 
 import click
@@ -14,11 +15,12 @@ from rich.table import Table
 from rich.text import Text
 
 from patchlint.engine import AuditEngine, TargetUnreachableError
-from patchlint.models import Finding, Severity
-from patchlint.reporter import ConsoleReporter, HtmlReporter, JsonReporter
+from patchlint.models import Finding, ScanReport, ScanSummary, Severity
+from patchlint.reporter import ConsoleReporter, FixesReporter, HtmlReporter, JsonReporter, SarifReporter
 from patchlint.rules import RuleRegistry
+from patchlint.source_audit import CHECKS, audit_source
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"
 
 
 def print_banner(console: Console) -> None:
@@ -67,16 +69,16 @@ def list_registered_rules(console: Console) -> None:
     "-f",
     "--format",
     "report_format",
-    type=click.Choice(["terminal", "json", "html"], case_sensitive=False),
+    type=click.Choice(["terminal", "json", "sarif", "html", "fixes"], case_sensitive=False),
     default="terminal",
-    help="Output report format (default: terminal).",
+    help="Output report format: terminal, json, sarif, html, or fixes (default: terminal).",
 )
 @click.option(
     "-o",
     "--output",
     "output_file",
     type=click.Path(dir_okay=False, writable=True),
-    help="File path to save the generated report (JSON or HTML).",
+    help="File path to save the generated report.",
 )
 @click.option(
     "-k",
@@ -88,7 +90,7 @@ def list_registered_rules(console: Console) -> None:
 @click.option(
     "-t",
     "--timeout",
-    type=float,
+    type=click.FloatRange(min=0.1),
     default=10.0,
     show_default=True,
     help="HTTP connection and read timeout in seconds.",
@@ -96,7 +98,7 @@ def list_registered_rules(console: Console) -> None:
 @click.option(
     "-c",
     "--concurrency",
-    type=int,
+    type=click.IntRange(min=1, max=256),
     default=10,
     show_default=True,
     help="Maximum concurrent network requests for active probes.",
@@ -139,6 +141,45 @@ def list_registered_rules(console: Console) -> None:
     default=False,
     help="List all registered security rules and exit.",
 )
+@click.option(
+    "--profile",
+    type=click.Choice(["ci-quick", "full-audit", "lab"], case_sensitive=False),
+    default="full-audit",
+    show_default=True,
+    help="Rule profile to run.",
+)
+@click.option(
+    "--list-profiles",
+    is_flag=True,
+    default=False,
+    help="List available profiles and exit.",
+)
+@click.option(
+    "--confirm-scope",
+    is_flag=True,
+    default=False,
+    help="Confirm that the lab target is owned by you or explicitly in scope.",
+)
+@click.option(
+    "--rate-limit",
+    type=click.FloatRange(min=0.1, max=20.0),
+    default=2.0,
+    show_default=True,
+    help="Maximum lab probe requests per second.",
+)
+@click.option(
+    "--source",
+    "source_path",
+    type=click.Path(exists=True, file_okay=True, dir_okay=True, path_type=str),
+    help="Audit local Python/JavaScript/TypeScript source without executing it.",
+)
+@click.option(
+    "--check",
+    "source_checks",
+    multiple=True,
+    type=click.Choice(["sqli", "xss", "authz", "business-logic"], case_sensitive=False),
+    help="Source check to run; repeat to select multiple. Default: all checks.",
+)
 @click.version_option(__version__, "-v", "--version", prog_name="patchlint")
 def main(
     target: str | None,
@@ -153,6 +194,12 @@ def main(
     fail_on: str,
     user_agent: str | None,
     list_rules: bool,
+    profile: str,
+    list_profiles: bool,
+    confirm_scope: bool,
+    rate_limit: float,
+    source_path: str | None,
+    source_checks: tuple[str, ...],
 ) -> None:
     """PatchLint: Actionable DAST & Security Linter for developers.
 
@@ -174,7 +221,18 @@ def main(
         list_registered_rules(console)
         sys.exit(0)
 
-    if not target:
+    if list_profiles:
+        console.print("ci-quick   Passive headers, CSP, cookies and CORS checks.")
+        console.print("full-audit Discovery, exposure, endpoint, methods and error checks.")
+        console.print("lab        Full audit with paced, same-origin checks for owned/authorized targets.")
+        sys.exit(0)
+
+    if profile.lower() == "lab" and not confirm_scope:
+        console.print("[bold red]Lab profile requires --confirm-scope.[/bold red]")
+        console.print("[dim]Use only on systems you own or have explicit authorization to test.[/dim]")
+        sys.exit(3)
+
+    if not target and not source_path:
         print_banner(console)
         console.print("[bold red]Error:[/bold red] Missing argument TARGET URL.")
         console.print("[dim]Run 'patchlint --help' for usage instructions.[/dim]\n")
@@ -193,6 +251,20 @@ def main(
     min_sev_enum = Severity(min_severity.upper()) if min_severity else None
     fail_on_enum = Severity(fail_on.upper())
 
+    report: ScanReport | None = None
+    if source_path:
+        source_findings = audit_source(source_path, source_checks or CHECKS)
+        now = datetime.now(timezone.utc)
+        counts = {severity.value: sum(f.severity == severity for f in source_findings) for severity in Severity}
+        report = ScanReport(
+            summary=ScanSummary(
+                target_url=f"source:{source_path}", start_time=now, end_time=now,
+                duration_seconds=0.0, total_requests=0, total_findings=len(source_findings),
+                counts_by_severity=counts,
+            ),
+            findings=source_findings,
+        )
+
     engine = AuditEngine(
         timeout=timeout,
         concurrency=concurrency,
@@ -200,6 +272,9 @@ def main(
         user_agent=user_agent,
         headers_only=headers_only,
         min_severity=min_sev_enum,
+        profile=profile.lower(),
+        lab_confirmed=confirm_scope,
+        rate_limit=rate_limit,
     )
 
     findings_streamed: list[Finding] = []
@@ -215,46 +290,62 @@ def main(
         transient=True,
     )
 
-    with progress:
-        task_id = progress.add_task("[bold cyan]Scanning target...[/bold cyan]", total=100)
+    if target:
+        with progress:
+            task_id = progress.add_task("[bold cyan]Scanning target...[/bold cyan]", total=100)
 
-        def on_progress(completed: int, total: int, current_title: str) -> None:
-            pct = (completed / total * 100) if total > 0 else 0
-            progress.update(
-                task_id,
-                completed=pct,
-                description=f"[bold cyan]Checking:[/bold cyan] {current_title[:40]}",
-            )
+            def on_progress(completed: int, total: int, current_title: str) -> None:
+                pct = (completed / total * 100) if total > 0 else 0
+                progress.update(
+                    task_id,
+                    completed=pct,
+                    description=f"[bold cyan]Checking:[/bold cyan] {current_title[:40]}",
+                )
 
-        def on_finding(finding: Finding) -> None:
-            findings_streamed.append(finding)
+            def on_finding(finding: Finding) -> None:
+                findings_streamed.append(finding)
 
-        try:
-            report = asyncio.run(
-                engine.scan(
-                    target_url=target,
-                    on_progress=on_progress,
-                    on_finding=on_finding,
+            try:
+                network_report = asyncio.run(
+                    engine.scan(
+                        target_url=target,
+                        on_progress=on_progress,
+                        on_finding=on_finding,
+                    )
                 )
-            )
-        except TargetUnreachableError as exc:
-            console.print(
-                Panel(
-                    f"[bold red]Target Unreachable:[/bold red] {exc}",
-                    title="[bold red]Connection Error[/bold red]",
-                    border_style="red",
+            except TargetUnreachableError as exc:
+                console.print(
+                    Panel(
+                        f"[bold red]Target Unreachable:[/bold red] {exc}",
+                        title="[bold red]Connection Error[/bold red]",
+                        border_style="red",
+                    )
                 )
-            )
-            sys.exit(2)
-        except Exception as exc:
-            console.print(
-                Panel(
-                    f"[bold red]Unexpected Failure:[/bold red] {exc}",
-                    title="[bold red]Audit Error[/bold red]",
-                    border_style="red",
+                sys.exit(2)
+            except Exception as exc:
+                console.print(
+                    Panel(
+                        f"[bold red]Unexpected Failure:[/bold red] {exc}",
+                        title="[bold red]Audit Error[/bold red]",
+                        border_style="red",
+                    )
                 )
-            )
-            sys.exit(3)
+                sys.exit(3)
+        if report:
+            report.findings.extend(network_report.findings)
+            report.findings.sort(key=lambda f: f.severity.rank, reverse=True)
+            report.summary.target_url = target
+            report.summary.total_requests = network_report.summary.total_requests
+            report.summary.duration_seconds = network_report.summary.duration_seconds
+            report.summary.total_findings = len(report.findings)
+            report.summary.counts_by_severity = {
+                severity.value: sum(f.severity == severity for f in report.findings)
+                for severity in Severity
+            }
+        else:
+            report = network_report
+
+    assert report is not None
 
     # Generate Reports
     if report_format == "terminal":
@@ -272,6 +363,18 @@ def main(
         dest = output_file or "patchlint_report.html"
         reporter.render(report, destination=dest)
         console.print(f"[bold green]✔ Interactive HTML report generated at:[/bold green] {dest}")
+    elif report_format == "sarif":
+        content = SarifReporter().render(report, destination=output_file)
+        if not output_file:
+            print(content)
+        else:
+            console.print(f"[bold green]SARIF report saved to:[/bold green] {output_file}")
+    elif report_format == "fixes":
+        content = FixesReporter().render(report, destination=output_file)
+        if not output_file:
+            print(content)
+        else:
+            console.print(f"[bold green]Copy-paste fixes saved to:[/bold green] {output_file}")
 
     # CI/CD exit code determination
     # Exit 1 when at least one finding reaches or exceeds the --fail-on threshold.

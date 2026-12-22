@@ -407,6 +407,7 @@ class DebugModeRule(BaseRule):
         # Check 2: probe a deliberately invalid endpoint that triggers standard error handlers
         probe_path = context.base_url.rstrip("/") + "/_patchlint_debug_probe_404_test"
         try:
+            await context.wait_for_rate_limit()
             context.increment_request_count()
             resp = await context.client.get(probe_path, follow_redirects=False)
             matched = self._match_signatures(resp.text)

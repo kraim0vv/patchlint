@@ -140,3 +140,25 @@ def test_cli_list_rules_exits_0():
     assert result.exit_code == 0
     assert "PatchLint - Built-in Security Rules" in result.output
     assert "exposed-swagger-spec" in result.output
+
+
+def test_cli_lists_profiles_cleanly():
+    result = CliRunner().invoke(main, ["--list-profiles"])
+    assert result.exit_code == 0
+    assert "ci-quick" in result.output
+    assert "full-audit" in result.output
+    assert "lab" in result.output
+
+
+def test_cli_lab_requires_scope_confirmation():
+    result = CliRunner().invoke(main, ["http://127.0.0.1:3000", "--profile", "lab"])
+    assert result.exit_code == 3
+    assert "--confirm-scope" in result.output
+
+
+def test_cli_source_audit_without_network_target(tmp_path):
+    source = tmp_path / "app.js"
+    source.write_text("element.innerHTML = req.query.name;", encoding="utf-8")
+    result = CliRunner().invoke(main, ["--source", str(tmp_path), "--check", "xss", "--fail-on", "CRITICAL", "-f", "json"])
+    assert result.exit_code == 0
+    assert "source-xss" in result.output

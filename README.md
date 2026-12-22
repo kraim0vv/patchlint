@@ -1,251 +1,173 @@
-# PatchLint - Security Linter с готовыми конфигурациями для Nginx, Apache и веб-фреймворков
+<div align="center">
 
-PatchLint - утилита динамического анализа защищенности (DAST) и Security Linter для локального аудита веб-приложений разработчиков.
+<img src="assets/patchlint-wordmark.svg" alt="PatchLint" width="520" />
 
-Главное преимущество PatchLint: инструмент не просто находит уязвимости и ошибки конфигурации, но и предоставляет готовые проверенные рецепты устранения (Remediation) для Nginx, Apache, Express.js, Django, Flask и FastAPI.
+### Actionable web security audits for developers
 
-Языковые версии:
-- [Русская версия (README.ru.md)](README.ru.md)
-- [English version (README.en.md)](README.en.md)
+PatchLint combines local source review for SQLi/XSS/authz/business-flow risks
+with same-origin web checks for exposed files, weak headers and dangerous
+runtime configuration, then helps developers verify focused fixes.
 
----
+[![CI](https://github.com/kraim0vv/patchlint/actions/workflows/ci.yml/badge.svg)](https://github.com/kraim0vv/patchlint/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-0f172a?logo=python&logoColor=67e8f9)](https://www.python.org/)
+[![Rust](https://img.shields.io/badge/Rust-core-0f172a?logo=rust&logoColor=67e8f9)](rust/patchlint-core)
+[![License](https://img.shields.io/badge/license-MIT-0f172a?logo=opensourceinitiative&logoColor=67e8f9)](LICENSE)
 
-## Ключевые возможности
+English · [Русский](README.ru.md)
 
-- Асинхронный сетевой стек (httpx):
-  - Высокая скорость за счет параллельных проверок и пула соединений (httpx.Limits).
-  - Управление таймаутами и ограничение конкурентности (--concurrency).
-  - Поддержка режима --insecure (-k) для локальных самоподписанных SSL/TLS-сертификатов (https://localhost).
-  - Обработка сбоев: таймауты, сброс соединения, DNS-ошибки (getaddrinfo failed).
-- Защита от ложных срабатываний (False Positives):
-  - Автоматическое обнаружение SPA-маршрутизации (когда React, Vue, Angular отдают HTTP 200 с index.html на любой несуществующий путь).
-  - Валидация заголовка Content-Type (application/json, application/yaml) и структуры распарсенного словаря (JSON parsing).
-  - Валидация сигнатур содержимого (проверка формата хешей в /.git/HEAD и синтаксиса KEY=VALUE в /.env), а не только HTTP-кода ответа.
-- Информативный терминальный вывод (rich):
-  - Цветовая дифференциация уровней критичности (CRITICAL, HIGH, MEDIUM, LOW, INFO).
-  - Интерактивный спиннер и прогресс-бар в реальном времени.
-  - Таблицы статистики и блоки рекомендаций с подсветкой синтаксиса конфигураций.
-- Экспорт отчетов (JSON и HTML):
-  - JSON (--format json -o report.json): машиночитаемый формат со структурой для интеграции в CI/CD (GitHub Actions, GitLab CI).
-  - HTML (--format html -o report.html): автономный интерактивный дашборд (работает без интернета, без внешних CDN), с фильтрацией по критичности, поиском и кнопкой копирования готовых конфигов в один клик.
-- Модульная Rule-based архитектура:
-  - Полное отделение логики проверок от сетевого движка.
-  - Легкое добавление собственных проверок в несколько строк кода.
+</div>
 
 ---
 
-## Структура проекта
+## Why PatchLint
 
-```text
-d:\webchec\
-├── patchlint\
-│   ├── __init__.py           # Экспорт основных сущностей пакета
-│   ├── __main__.py           # Точка входа для запуска через python -m patchlint
-│   ├── cli.py                # Консольный интерфейс (Click + Rich)
-│   ├── engine.py             # Асинхронный DAST-движок на HTTPX
-│   ├── models.py             # Датаклассы (Severity, Finding, Remediation, ScanReport)
-│   ├── reporter.py           # Генераторы отчетов (Terminal, JSON, HTML)
-│   ├── rules\
-│   │   ├── __init__.py       # Реестр правил (RuleRegistry)
-│   │   ├── base.py           # Базовые классы (BaseRule, HeaderRule, PathExposureRule, MultiPathExposureRule)
-│   │   ├── headers.py        # Проверки HTTP Security Headers
-│   │   └── exposure.py       # Проверки утечек файлов (/.env, /.git, config, dump, openapi) и Debug Mode
-│   └── templates\
-│       ├── __init__.py
-│       └── report_template.html  # Интерактивный автономный HTML-отчет
-├── tests\
-│   ├── __init__.py
-│   ├── test_cli.py           # Тесты CLI exit-кодов и порогов --fail-on
-│   ├── test_rules.py         # Юнит-тесты правил, respx моки, ложные срабатывания
-│   └── test_engine.py        # Тесты движка и сериализации отчетов
-├── demo_target.py            # Уязвимый тестовый локальный сервер (стандартная библиотека Python)
-├── requirements.txt          # Зависимости проекта
-├── pyproject.toml            # Метаданные сборки и регистрация CLI-команды
-├── setup.py                  # Установочный скрипт
-├── README.md                 # Главный файл документации
-├── README.ru.md              # Документация на русском языке
-└── README.en.md              # Документация на английском языке
-```
+Most scanners stop at a finding. PatchLint connects the finding to the next
+engineering action: why it matters, what the scanner actually observed, and a
+copy-ready fix for Nginx, Apache and common application stacks.
 
----
+It is built for local development, staging and CI/CD. The scan is deliberately
+focused on low-noise checks rather than broad, unauditable crawling.
 
-## Установка и запуск
+## What it checks
 
-### 1. Требования
-- Python 3.10 или выше.
+| Area | Examples |
+| --- | --- |
+| Security headers | CSP, HSTS, clickjacking, MIME sniffing, referrer policy |
+| Exposure | `.env`, `.git/HEAD`, database dumps, Docker Compose and config files |
+| API surface | OpenAPI and Swagger specifications |
+| Misconfiguration | Debug traces and framework error pages |
+| Source review | Heuristic SQL injection, unsafe HTML sinks, missing route authorization and sensitive business flows |
+| Delivery | Terminal, JSON and offline HTML reports with remediation snippets |
 
-### 2. Создание виртуального окружения и установка
+## Quick start
+
 ```bash
-# Перейдите в папку проекта
-cd d:\webchec
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\\Scripts\\activate
+python -m pip install -e ".[dev]"
 
-# Создайте виртуальное окружение
-python -m venv venv
-
-# Активируйте окружение:
-# Для Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# Для Linux / macOS:
-source venv/bin/activate
-
-# Установите зависимости:
-pip install -r requirements.txt
-
-# Установите утилиту в систему в dev-режиме:
-pip install -e .
-```
-
----
-
-## Примеры использования
-
-### Базовое сканирование локального сервера:
-```bash
 patchlint http://localhost:8000
-# или без предварительной установки пакета:
-python -m patchlint http://localhost:8000
 ```
 
-### Экспорт интерактивного HTML-отчета:
+Choose a scan profile and connect PatchLint to an AI coding agent:
+
 ```bash
-patchlint http://localhost:8000 -f html -o audit_report.html
+patchlint --list-profiles
+patchlint http://localhost:8000 --profile full-audit -f json -o patchlint-report.json
+patchlint --source . --check sqli --check authz -f json -o source-review.json
 ```
 
-### Экспорт в JSON (для CI/CD):
+`--source` runs local, non-executing heuristics for SQL injection, XSS sinks,
+missing authorization, and sensitive business flows. AI agents should verify
+each source finding against the real data flow, fix confirmed issues, add
+regression tests, then run a network profile against the local app. Source
+findings are review leads, not proof of exploitability.
+
+The repository includes an Agent Skill and setup instructions for Claude Code,
+Cursor, OpenCode, Antigravity, and other compatible agents. See
+[`docs/ai-skill-setup.md`](docs/ai-skill-setup.md) and the root [`SKILL.md`](SKILL.md).
+
+Save a report:
+
 ```bash
-patchlint http://localhost:8000 -f json -o scan_results.json
+patchlint https://staging.example.com -f html -o audit.html
+patchlint https://staging.example.com -f json -o audit.json
 ```
 
-### Аудит HTTPS с самоподписанным сертификатом (--insecure / -k):
-```bash
-patchlint https://localhost:8443 -k
-```
+Use the built-in demo target:
 
-### Проверка только заголовков безопасности (без сканирования файлов):
-```bash
-patchlint http://localhost:8000 --headers-only
-```
-
-### Фильтрация по минимальной критичности:
-```bash
-patchlint http://localhost:8000 -s HIGH
-```
-
-### Просмотр всех доступных правил:
-```bash
-patchlint --list-rules
-```
-
----
-
-## Проверка на тестовом сервере (Demo Target)
-
-В проект включен тестовый сервер demo_target.py, эмулирующий веб-сервер с типичными уязвимостями:
-- Отсутствие CSP, HSTS, X-Frame-Options, X-Content-Type-Options.
-- Утечка баннеров Server: Apache/2.4.41 и X-Powered-By: PHP/8.1.0.
-- Доступный /.env с тестовыми паролями и ключами.
-- Доступный /.git/HEAD.
-- Доступный /docker-compose.yml и /dump.sql.
-- Доступная спецификация /openapi.json.
-- Активный Debug Mode (страница ошибки с Werkzeug Traceback).
-
-### Запуск проверки:
-
-В первом окне терминала:
 ```bash
 python demo_target.py
-# Сервер запустится на http://127.0.0.1:8888
-```
-
-Во втором окне терминала:
-```bash
 patchlint http://127.0.0.1:8888 -f html -o demo_report.html
 ```
 
----
+## CI/CD gate
 
-## Базовый набор проверок v1.0
+PatchLint returns predictable exit codes:
 
-### Категория: Security Headers
-| ID правила | Уровень | Описание проблемы |
-| :--- | :--- | :--- |
-| missing-csp-header | HIGH | Отсутствие Content-Security-Policy. Риск XSS и инъекций данных. |
-| missing-hsts-header | HIGH | Отсутствие Strict-Transport-Security. Риск MitM и SSL-stripping. |
-| missing-x-frame-options | MEDIUM | Отсутствие защиты от Clickjacking (встраивания во фреймы). |
-| missing-x-content-type-options | LOW | Отсутствие nosniff. Риск подмены MIME-типов браузером. |
-| missing-referrer-policy | LOW | Отсутствие контроля утечки приватных URL-параметров в Referer. |
-| server-version-disclosure | LOW | Заголовок Server раскрывает версии ПО (например, nginx/1.18.0). |
-| technology-disclosure-header | LOW | Заголовок X-Powered-By раскрывает используемый стек (PHP, Express). |
+| Code | Meaning |
+| ---: | --- |
+| `0` | Scan completed below the failure threshold |
+| `1` | A finding reached `--fail-on` severity |
+| `2` | The target could not be reached |
+| `3` | Invalid command or scan configuration |
 
-### Категория: Information Disclosure & Exposed Files
-| ID правила | Уровень | Описание проблемы |
-| :--- | :--- | :--- |
-| exposed-env-file | CRITICAL | Публично доступен файл конфигурации /.env с секретами и паролями БД. |
-| exposed-git-directory | CRITICAL | Публично доступен /.git/HEAD. Риск полной выгрузки репозитория. |
-| exposed-database-dump | CRITICAL | Публично доступен дамп БД /dump.sql со структурой и записями. |
-| exposed-docker-compose | HIGH | Доступен /docker-compose.yml, раскрывающий архитектуру сервисов. |
-| exposed-config-json | HIGH | Доступен файл конфигурации /config.json. |
-| exposed-swagger-spec | LOW | Доступна спецификация OpenAPI/Swagger (/openapi.json, /swagger.json, /api/openapi.json, /v2/api-docs). |
+Example GitHub Actions step:
 
-### Категория: Misconfiguration
-| ID правила | Уровень | Описание проблемы |
-| :--- | :--- | :--- |
-| debug-mode-enabled | HIGH | Включен режим отладки (Django Debug, Werkzeug Traceback, Laravel Ignition). Риск RCE и утечки трассировок. |
-
----
-
-## Добавление собственного правила
-
-Добавление нового правила выполняется через наследование от BaseRule, HeaderRule, PathExposureRule или MultiPathExposureRule:
-
-```python
-from patchlint.models import Severity, Category, Remediation, RemediationExample
-from patchlint.rules.base import PathExposureRule
-
-class ExposedGraphQLRule(PathExposureRule):
-    def __init__(self):
-        super().__init__(
-            rule_id="exposed-graphql-endpoint",
-            severity=Severity.LOW,
-            category=Category.INFORMATION_DISCLOSURE,
-            title="Exposed GraphQL Endpoint",
-            description="GraphQL endpoint is publicly accessible.",
-            remediation=Remediation(
-                guidance="Disable GraphQL introspection and playground in production.",
-                examples=[
-                    RemediationExample(
-                        title="FastAPI: Disable GraphQL introspection",
-                        language="python",
-                        snippet="app.add_route('/graphql', GraphQLApp(schema=schema, introspection=False))"
-                    )
-                ]
-            ),
-            path="/graphql",
-            signature_strings=['"__schema"', '"IntrospectionQuery"'],
-        )
+```yaml
+- name: Audit staging
+  run: |
+    pip install patchlint
+    patchlint https://staging.example.com --fail-on HIGH -f json -o patchlint.json
 ```
 
-Регистрация правила в реестре:
-```python
-from patchlint.rules import RuleRegistry
+Available controls include `--headers-only`, `--min-severity HIGH`,
+`--concurrency 10`, `--timeout 10`, `--insecure` for local certificates, and
+`--list-rules`.
 
-registry = RuleRegistry()
-registry.register(ExposedGraphQLRule())
+## Architecture
+
+```text
+target URL
+   │
+   ▼
+target policy ──► baseline response ──► SPA false-positive detection
+   │                       │
+   └───────────────────────┴──► rule registry ──► findings
+                                                   │
+                         ┌─────────────────────────┼────────────────────┐
+                         ▼                         ▼                    ▼
+                   terminal                   JSON report          HTML report
 ```
 
----
+The current scanner and rule ecosystem are Python-native for compatibility.
+`rust/patchlint-core` is the first typed Rust layer: it owns canonical target
+parsing and same-origin redirect policy. The network transport can migrate in
+small, reviewable steps while the existing CLI remains stable.
 
-## Коды возврата CLI (для CI/CD)
+## Safety boundaries
 
-- 0: Проверка прошла успешно, блокирующих проблем нет.
-- 1: Найдены проблемы с критичностью >= порогу флага --fail-on (дефолт: HIGH).
-- 2: Сетевая ошибка (хост недоступен, ConnectionRefused, таймаут).
-- 3: Ошибка аргументов командной строки.
+PatchLint is an authorized auditing tool. Run it only against systems you own
+or have explicit permission to test. The scanner:
 
----
+- accepts only HTTP and HTTPS targets;
+- rejects embedded credentials in target URLs;
+- does not automatically follow redirects to another origin;
+- bounds timeout and concurrency values;
+- writes generated reports atomically.
 
-## Запуск тестов
+`--insecure` disables TLS certificate verification and is intended for local
+development only. Read the full [security policy](SECURITY.md) before using
+PatchLint in a shared or production environment.
+
+## Development
 
 ```bash
-pytest -v
+pip install -e ".[dev]"
+python -m pytest -q
+
+cd rust/patchlint-core
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
 ```
+
+Rules are small, composable classes. See `patchlint/rules/base.py` and the
+existing rules for the extension contract.
+
+## Project map
+
+```text
+patchlint/
+├── patchlint/              # Python CLI, engine, rules and reporters
+├── rust/patchlint-core/    # Typed Rust security primitives
+├── tests/                  # Rule, engine and CLI tests
+├── assets/                 # Project mark and wordmark
+├── demo_target.py          # Local intentionally vulnerable target
+├── SECURITY.md
+└── pyproject.toml
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
